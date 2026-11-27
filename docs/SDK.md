@@ -79,3 +79,25 @@ Capabilities
 Current adapters: Claude Code and Codex. A generic PTY adapter and an ACP
 adapter are the next additions so any CLI or ACP agent can be hosted without
 changing the protocol.
+
+## Generic PTY sessions
+
+CLIs without a native protocol (Gemini CLI, dsh, or any interactive terminal
+tool) can run under a pseudo-terminal:
+
+```go
+session := remote.NewPTYSession()
+id, err := session.Start(remote.PTYConfig{
+    Command:    "gemini",
+    Args:       []string{"--sandbox"},
+    WorkingDir: "/work/project",
+}, sink)
+defer session.Stop()
+
+_ = session.SendInput("continue")
+_ = session.Interrupt() // Ctrl-C
+```
+
+Frames are `text` with base64-encoded terminal bytes. Clients can render a
+terminal directly or pass the bytes through `runtime.NewDisplayParser()`.
+
