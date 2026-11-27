@@ -23,4 +23,5 @@ type Session interface {
 var (
 	_ Session = (*Service)(nil)
 	_ Session = (*PTYSession)(nil)
+	_ Session = (*ACPSession)(nil)
 )
