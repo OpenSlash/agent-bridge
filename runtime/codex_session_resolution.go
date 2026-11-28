@@ -79,6 +79,10 @@ func ResolveCodexSessionStart(requestedRuntimeSessionID, cwd string, resume bool
 		}, nil
 	}
 
+	if !resume && strings.TrimSpace(os.Getenv("AGENT_BRIDGE_CODEX_NO_ADOPT")) == "1" {
+		return CodexSessionResolution{Resume: false}, nil
+	}
+
 	existingRuntimeSessionID, rolloutPath, ok, err := findRecentCodexRolloutSession(cwd, 0)
 	if err != nil {
 		return CodexSessionResolution{
