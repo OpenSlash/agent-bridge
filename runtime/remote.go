@@ -584,6 +584,17 @@ func (s *Service) Stop() error {
 }
 
 // StopWithReason 优雅关闭，并记录触发原因
+func terminateProcess(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	if runtime.GOOS == "windows" {
+		_ = exec.Command("taskkill", "/T", "/F", "/PID", fmt.Sprint(cmd.Process.Pid)).Run()
+		return
+	}
+	_ = cmd.Process.Signal(syscall.SIGTERM)
+}
+
 func (s *Service) StopWithReason(reason string) error {
 	s.mu.Lock()
 	sessionID := s.sessionID
@@ -640,7 +651,7 @@ func (s *Service) StopWithReason(reason string) error {
 			_ = stdin.Close()
 		}
 		if cmd != nil && cmd.Process != nil {
-			_ = cmd.Process.Signal(syscall.SIGTERM)
+			terminateProcess(cmd)
 		}
 		if conn != nil {
 			_ = conn.Close()
@@ -697,7 +708,7 @@ func (s *Service) StopWithReason(reason string) error {
 	}
 
 	if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Signal(syscall.SIGTERM)
+		terminateProcess(cmd)
 	}
 
 	s.wg.Wait()
