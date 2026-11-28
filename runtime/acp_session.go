@@ -361,13 +361,16 @@ func (s *ACPSession) SendInput(text string) error {
 		return fmt.Errorf("session not started")
 	}
 	go func() {
+		s.mu.Lock()
+		sink := s.sink
+		s.mu.Unlock()
+		if sink != nil {
+			_ = sink(protocol.Message{Type: protocol.TypeTurnStart, Payload: protocol.TurnStartPayload{TurnID: uuid.NewString()}})
+		}
 		_, _ = s.call("session/prompt", map[string]any{
 			"sessionId": sessionID,
 			"prompt":    []any{map[string]any{"type": "text", "text": text}},
 		}, 10*time.Minute)
-		s.mu.Lock()
-		sink := s.sink
-		s.mu.Unlock()
 		if sink != nil {
 			_ = sink(protocol.Message{Type: protocol.TypeTurnEnd, Payload: protocol.TurnEndPayload{Status: "completed"}})
 		}
