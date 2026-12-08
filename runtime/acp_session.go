@@ -367,15 +367,36 @@ func (s *ACPSession) SendInput(text string) error {
 		if sink != nil {
 			_ = sink(protocol.Message{Type: protocol.TypeTurnStart, Payload: protocol.TurnStartPayload{TurnID: uuid.NewString()}})
 		}
-		_, _ = s.call("session/prompt", map[string]any{
+		raw, err := s.call("session/prompt", map[string]any{
 			"sessionId": sessionID,
 			"prompt":    []any{map[string]any{"type": "text", "text": text}},
 		}, 10*time.Minute)
-		if sink != nil {
-			_ = sink(protocol.Message{Type: protocol.TypeTurnEnd, Payload: protocol.TurnEndPayload{Status: "completed"}})
+		status := promptStatus(raw, err)
+		if sink == nil {
+			return
 		}
+		// A failed prompt (bad credentials, a crashed agent) would otherwise
+		// look like a turn that finished with nothing to say.
+		if err != nil {
+			_ = sink(protocol.Message{Type: protocol.TypeError, Payload: protocol.ErrorPayload{Code: "acp_prompt", Message: err.Error()}})
+		}
+		_ = sink(protocol.Message{Type: protocol.TypeTurnEnd, Payload: protocol.TurnEndPayload{Status: status}})
 	}()
 	return nil
+}
+
+// promptStatus maps a session/prompt outcome to a turn-end status.
+func promptStatus(raw json.RawMessage, err error) string {
+	if err != nil {
+		return "failed"
+	}
+	var result struct {
+		StopReason string `json:"stopReason"`
+	}
+	if json.Unmarshal(raw, &result) == nil && result.StopReason == "cancelled" {
+		return "cancelled"
+	}
+	return "completed"
 }
 
 // RespondPermission answers the pending ACP request.
