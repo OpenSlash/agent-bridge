@@ -41,6 +41,7 @@ type ACPSession struct {
 	nextID   int64
 	pending  map[string]chan acpResponse
 	permReqs map[string]acpPermissionRequest
+	state    acpState
 }
 
 type acpResponse struct {
@@ -133,16 +134,18 @@ func (s *ACPSession) Start(cfg ACPConfig, sink func(protocol.Message) error) (st
 	}
 
 	if cfg.SessionID != "" {
-		if _, err := s.call("session/load", map[string]any{
+		raw, err := s.call("session/load", map[string]any{
 			"sessionId":  cfg.SessionID,
 			"cwd":        cfg.WorkingDir,
 			"mcpServers": []any{},
-		}, 60*time.Second); err != nil {
+		}, 60*time.Second)
+		if err != nil {
 			_ = s.Stop()
 			return "", fmt.Errorf("ACP session/load: %w", err)
 		}
 		s.mu.Lock()
 		s.sessionID = cfg.SessionID
+		s.state.applySession(raw)
 		s.mu.Unlock()
 	} else {
 		raw, err := s.call("session/new", map[string]any{
@@ -162,8 +165,10 @@ func (s *ACPSession) Start(cfg ACPConfig, sink func(protocol.Message) error) (st
 		}
 		s.mu.Lock()
 		s.sessionID = response.SessionID
+		s.state.applySession(raw)
 		s.mu.Unlock()
 	}
+	s.emitState()
 
 	s.mu.Lock()
 	sessionID := s.sessionID
@@ -239,6 +244,9 @@ func (s *ACPSession) handleUpdate(raw json.RawMessage) {
 			Content       json.RawMessage `json:"content"`
 			Title         string          `json:"title"`
 			Status        string          `json:"status"`
+			Commands      json.RawMessage `json:"availableCommands"`
+			ConfigOptions json.RawMessage `json:"configOptions"`
+			ModelID       string          `json:"currentModelId"`
 		} `json:"update"`
 	}
 	if err := json.Unmarshal(raw, &params); err != nil {
@@ -254,6 +262,25 @@ func (s *ACPSession) handleUpdate(raw json.RawMessage) {
 		title := strings.TrimSpace(update.Title)
 		if title != "" {
 			s.emitText("[tool] "+title, true)
+		}
+	case "available_commands_update":
+		s.mu.Lock()
+		s.state.applyCommands(update.Commands)
+		s.mu.Unlock()
+	case "config_option_update":
+		var options []acpConfigOption
+		if json.Unmarshal(update.ConfigOptions, &options) == nil {
+			s.mu.Lock()
+			s.state.applyConfigOptions(options)
+			s.mu.Unlock()
+			s.emitState()
+		}
+	case "current_model_update":
+		if update.ModelID != "" {
+			s.mu.Lock()
+			s.state.currentModel = update.ModelID
+			s.mu.Unlock()
+			s.emitState()
 		}
 	}
 }
