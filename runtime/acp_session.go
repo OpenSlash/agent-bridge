@@ -1,16 +1,16 @@
 package remote
 
 import (
-	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os/exec"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/OpenSlash/agent-bridge/acp"
 	"github.com/OpenSlash/agent-bridge/protocol"
 	"github.com/google/uuid"
 )
@@ -23,48 +23,42 @@ type ACPConfig struct {
 	WorkingDir string
 	Env        []string
 	SessionID  string // resume this ACP session when set
+	// MCPServers are handed to the session.
+	MCPServers []acp.MCPServer
 }
 
 // ACPSession is a live ACP client. It maps ACP session/update notifications to
-// protocol messages and forwards user prompts as session/prompt requests.
+// protocol messages and forwards user prompts as session/prompt requests. The
+// protocol itself is the acp package's; this type turns it into a Session.
 type ACPSession struct {
 	mu        sync.Mutex
 	cmd       *exec.Cmd
-	stdin     io.WriteCloser
+	client    *acp.Client
+	protocol  int
 	sessionID string
 	command   string
 	sink      func(protocol.Message) error
 	done      chan struct{}
+	ctx       context.Context
+	cancel    context.CancelFunc
 	stopped   bool
 
-	writeMu  sync.Mutex
-	nextID   int64
-	pending  map[string]chan acpResponse
 	permReqs map[string]acpPermissionRequest
+	turn     *acpTurn
 	state    acpState
 }
 
-type acpResponse struct {
-	Result json.RawMessage
-	Error  *acpError
-}
-
-type acpError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-type acpMessage struct {
-	ID     json.RawMessage `json:"id,omitempty"`
-	Method string          `json:"method,omitempty"`
-	Params json.RawMessage `json:"params,omitempty"`
-	Result json.RawMessage `json:"result,omitempty"`
-	Error  *acpError       `json:"error,omitempty"`
-}
-
+// acpPermissionRequest is a permission request waiting for the user.
 type acpPermissionRequest struct {
-	requestID string
-	options   map[string]string // option id -> kind/name
+	params json.RawMessage
+	reply  chan bool
+}
+
+// acpTurn is the prompt in progress: the end it waits for, and the messages
+// already streamed in chunks, which v2 agents repeat whole at the end.
+type acpTurn struct {
+	*acp.Turn
+	chunked map[string]bool
 }
 
 // NewACPSession creates an unstarted ACP client.
@@ -104,196 +98,150 @@ func (s *ACPSession) Start(cfg ACPConfig, sink func(protocol.Message) error) (st
 		return "", fmt.Errorf("start ACP server: %w", err)
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
 	s.mu.Lock()
 	s.cmd = cmd
-	s.stdin = stdin
 	s.command = cfg.Command
 	s.sink = sink
 	s.done = make(chan struct{})
+	s.ctx, s.cancel = ctx, cancel
 	s.stopped = false
-	s.pending = map[string]chan acpResponse{}
 	s.permReqs = map[string]acpPermissionRequest{}
 	s.mu.Unlock()
 
-	go s.readLoop(stdout)
-	go io.Copy(io.Discard, stderr)
+	client := acp.NewClient(stdin, stdout, acp.Handlers{Notify: s.handleNotification, Request: s.handleRequest})
+	s.mu.Lock()
+	s.client = client
+	s.mu.Unlock()
+	go func() { _, _ = io.Copy(io.Discard, stderr) }()
 	go func() {
 		_ = cmd.Wait()
 		close(s.done)
 	}()
 
-	if _, err := s.call("initialize", map[string]any{
-		"protocolVersion": 1,
-		"clientCapabilities": map[string]any{
-			"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
-			"terminal": false,
-		},
-	}, 30*time.Second); err != nil {
+	version, _, err := acp.Initialize(ctx, client, "auto", acp.ClientInfo{Name: "agent-bridge"})
+	if err != nil {
 		_ = s.Stop()
 		return "", fmt.Errorf("ACP initialize: %w", err)
 	}
-
-	if cfg.SessionID != "" {
-		raw, err := s.call("session/load", map[string]any{
-			"sessionId":  cfg.SessionID,
-			"cwd":        cfg.WorkingDir,
-			"mcpServers": []any{},
-		}, 60*time.Second)
-		if err != nil {
+	cwd := cfg.WorkingDir
+	var raw json.RawMessage
+	sessionID := cfg.SessionID
+	if sessionID != "" {
+		if raw, err = acp.ResumeSession(ctx, client, version, sessionID, cwd, cfg.MCPServers); err != nil {
 			_ = s.Stop()
 			return "", fmt.Errorf("ACP session/load: %w", err)
 		}
-		s.mu.Lock()
-		s.sessionID = cfg.SessionID
-		s.state.applySession(raw)
-		s.mu.Unlock()
 	} else {
-		raw, err := s.call("session/new", map[string]any{
-			"cwd":        cfg.WorkingDir,
-			"mcpServers": []any{},
-		}, 60*time.Second)
-		if err != nil {
+		if sessionID, raw, err = acp.NewSession(ctx, client, version, cwd, cfg.MCPServers); err != nil {
 			_ = s.Stop()
 			return "", fmt.Errorf("ACP session/new: %w", err)
 		}
-		var response struct {
-			SessionID string `json:"sessionId"`
-		}
-		if err := json.Unmarshal(raw, &response); err != nil || response.SessionID == "" {
-			_ = s.Stop()
-			return "", fmt.Errorf("ACP session/new returned no session id: %s", string(raw))
-		}
-		s.mu.Lock()
-		s.sessionID = response.SessionID
-		s.state.applySession(raw)
-		s.mu.Unlock()
+		// In auto mode Claude's adapter denies every tool on its own; in
+		// default it asks, and the request reaches the user.
+		_, _, _ = acp.LeaveAutoMode(ctx, client, sessionID, raw)
 	}
-	s.emitState()
-
 	s.mu.Lock()
-	sessionID := s.sessionID
+	s.protocol = version
+	s.sessionID = sessionID
+	s.state.applySession(raw)
 	s.mu.Unlock()
-	if sessionID == "" {
-		sessionID = uuid.NewString()
-	}
+	s.emitState()
 	return sessionID, nil
 }
 
-func (s *ACPSession) readLoop(r io.Reader) {
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 1024*1024), 8*1024*1024)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		var msg acpMessage
-		if err := json.Unmarshal([]byte(line), &msg); err != nil {
-			continue
-		}
-		if len(msg.ID) > 0 && msg.Method == "" {
-			s.complete(msg)
-			continue
-		}
-		if msg.Method == "session/update" {
-			s.handleUpdate(msg.Params)
-			continue
-		}
-		if msg.Method == "session/request_permission" {
-			s.handlePermission(msg.ID, msg.Params)
-			continue
-		}
-		if len(msg.ID) > 0 {
-			s.respond(msg.ID, nil, &acpError{Code: -32601, Message: "method not supported by bridge: " + msg.Method})
-		}
+func (s *ACPSession) handleNotification(method string, params json.RawMessage) {
+	if method != "session/update" {
+		return
 	}
-}
-
-func (s *ACPSession) complete(msg acpMessage) {
-	var id string
-	if err := json.Unmarshal(msg.ID, &id); err != nil {
+	update, ok := acp.DecodeUpdate(params)
+	if !ok {
 		return
 	}
 	s.mu.Lock()
-	ch := s.pending[id]
-	delete(s.pending, id)
+	turn := s.turn
 	s.mu.Unlock()
-	if ch == nil {
-		return
+	if turn != nil {
+		turn.Observe(update)
 	}
-	ch <- acpResponse{Result: msg.Result, Error: msg.Error}
-}
-
-func (s *ACPSession) respond(id json.RawMessage, result any, rerr *acpError) {
-	payload := map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(id)}
-	if rerr != nil {
-		payload["error"] = rerr
-	} else {
-		payload["result"] = result
-	}
-	data, _ := json.Marshal(payload)
-	s.writeMu.Lock()
-	_, _ = s.stdin.Write(append(data, '\n'))
-	s.writeMu.Unlock()
-}
-
-func (s *ACPSession) handleUpdate(raw json.RawMessage) {
-	var params struct {
-		Update struct {
-			SessionUpdate string          `json:"sessionUpdate"`
-			Content       json.RawMessage `json:"content"`
-			Title         string          `json:"title"`
-			Status        string          `json:"status"`
-			Commands      json.RawMessage `json:"availableCommands"`
-			ConfigOptions json.RawMessage `json:"configOptions"`
-			ModelID       string          `json:"currentModelId"`
-		} `json:"update"`
-	}
-	if err := json.Unmarshal(raw, &params); err != nil {
-		return
-	}
-	update := params.Update
-	switch update.SessionUpdate {
-	case "agent_message_chunk":
-		s.emitText(extractACPText(update.Content), false)
-	case "agent_thought_chunk":
-		s.emitText(extractACPText(update.Content), true)
-	case "tool_call":
-		title := strings.TrimSpace(update.Title)
-		if title != "" {
+	switch update.Type {
+	case acp.UpdateMessageChunk:
+		if turn != nil && update.MessageID != "" {
+			s.mu.Lock()
+			turn.chunked[update.MessageID] = true
+			s.mu.Unlock()
+		}
+		s.emitText(update.Text, false)
+	case acp.UpdateMessage:
+		s.mu.Lock()
+		seen := turn != nil && update.MessageID != "" && turn.chunked[update.MessageID]
+		s.mu.Unlock()
+		if !seen {
+			s.emitText(update.Text, false)
+		}
+	case acp.UpdateThoughtChunk:
+		s.emitText(update.Text, true)
+	case acp.UpdateToolCall:
+		if title := strings.TrimSpace(update.ToolName); title != "" {
 			s.emitText("[tool] "+title, true)
 		}
-	case "available_commands_update":
-		s.mu.Lock()
-		s.state.applyCommands(update.Commands)
-		s.mu.Unlock()
-	case "config_option_update":
-		var options []acpConfigOption
-		if json.Unmarshal(update.ConfigOptions, &options) == nil {
+	case acp.UpdateCommands:
+		var u struct {
+			Commands json.RawMessage `json:"availableCommands"`
+		}
+		if json.Unmarshal(update.Raw, &u) == nil {
 			s.mu.Lock()
-			s.state.applyConfigOptions(options)
+			s.state.applyCommands(u.Commands)
+			s.mu.Unlock()
+		}
+	case acp.UpdateConfigOptions:
+		var u struct {
+			ConfigOptions []acpConfigOption `json:"configOptions"`
+		}
+		if json.Unmarshal(update.Raw, &u) == nil {
+			s.mu.Lock()
+			s.state.applyConfigOptions(u.ConfigOptions)
 			s.mu.Unlock()
 			s.emitState()
 		}
-	case "current_model_update":
-		if update.ModelID != "" {
+	case acp.UpdateCurrentModel:
+		var u struct {
+			ModelID string `json:"currentModelId"`
+		}
+		if json.Unmarshal(update.Raw, &u) == nil && u.ModelID != "" {
 			s.mu.Lock()
-			s.state.currentModel = update.ModelID
+			s.state.currentModel = u.ModelID
 			s.mu.Unlock()
 			s.emitState()
 		}
 	}
 }
 
-func extractACPText(raw json.RawMessage) string {
-	var content struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
+// handleRequest answers the agent's requests. A permission request waits for
+// the user's answer; files and terminals are not offered to the agent.
+func (s *ACPSession) handleRequest(method string, params json.RawMessage) (any, *acp.Error) {
+	if method != "session/request_permission" {
+		return nil, &acp.Error{Code: acp.MethodNotFound, Message: "method not supported by bridge: " + method}
 	}
-	if err := json.Unmarshal(raw, &content); err == nil && content.Text != "" {
-		return content.Text
+	tool, _ := acp.PermissionRequest(params)
+	requestID := "acp-" + uuid.NewString()
+	request := acpPermissionRequest{params: params, reply: make(chan bool, 1)}
+	s.mu.Lock()
+	s.permReqs[requestID] = request
+	sink, ctx := s.sink, s.ctx
+	s.mu.Unlock()
+	if sink != nil {
+		_ = sink(protocol.Message{
+			Type:    protocol.TypePermissionRequest,
+			Payload: protocol.PermissionRequestPayload{RequestID: requestID, Tool: tool, Summary: tool},
+		})
 	}
-	return ""
+	select {
+	case approved := <-request.reply:
+		return acp.PermissionOutcome(params, approved), nil
+	case <-ctx.Done():
+		return acp.PermissionOutcome(params, false), nil
+	}
 }
 
 func (s *ACPSession) emitText(text string, thinking bool) {
@@ -311,119 +259,43 @@ func (s *ACPSession) emitText(text string, thinking bool) {
 	}
 }
 
-func (s *ACPSession) handlePermission(id json.RawMessage, raw json.RawMessage) {
-	var params struct {
-		ToolCall struct {
-			Title string `json:"title"`
-		} `json:"toolCall"`
-		Options []struct {
-			OptionID string `json:"optionId"`
-			Kind     string `json:"kind"`
-			Name     string `json:"name"`
-		} `json:"options"`
-	}
-	_ = json.Unmarshal(raw, &params)
-	requestID := "acp-" + string(id)
-	options := map[string]string{}
-	for _, option := range params.Options {
-		options[option.OptionID] = option.Kind
-	}
-	s.mu.Lock()
-	s.permReqs[requestID] = acpPermissionRequest{requestID: requestID, options: options}
-	sink := s.sink
-	s.mu.Unlock()
-	if sink != nil {
-		_ = sink(protocol.Message{
-			Type: protocol.TypePermissionRequest,
-			Payload: protocol.PermissionRequestPayload{
-				RequestID: requestID,
-				Tool:      params.ToolCall.Title,
-				Summary:   params.ToolCall.Title,
-			},
-		})
-	}
-}
-
+// call sends a request on the session's connection.
 func (s *ACPSession) call(method string, params any, timeout time.Duration) (json.RawMessage, error) {
 	s.mu.Lock()
-	s.nextID++
-	id := strconv.FormatInt(s.nextID, 10)
-	ch := make(chan acpResponse, 1)
-	s.pending[id] = ch
+	client, ctx := s.client, s.ctx
 	s.mu.Unlock()
-
-	payload := map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}
-	data, err := json.Marshal(payload)
-	if err != nil {
-		return nil, err
+	if client == nil {
+		return nil, fmt.Errorf("session not started")
 	}
-	s.writeMu.Lock()
-	_, err = s.stdin.Write(append(data, '\n'))
-	s.writeMu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	select {
-	case response := <-ch:
-		if response.Error != nil {
-			return nil, fmt.Errorf("rpc %s: %s", method, response.Error.Message)
-		}
-		return response.Result, nil
-	case <-time.After(timeout):
-		s.mu.Lock()
-		delete(s.pending, id)
-		s.mu.Unlock()
-		return nil, fmt.Errorf("rpc %s timed out", method)
-	case <-s.done:
-		return nil, fmt.Errorf("ACP server exited")
-	}
+	return client.Call(ctx, method, params, timeout)
 }
 
-// SendInput starts a prompt turn and waits for it to finish.
+// SendInput starts a prompt turn; the turn's end arrives as a turn-end frame.
 func (s *ACPSession) SendInput(text string) error {
 	s.mu.Lock()
-	sessionID := s.sessionID
+	sessionID, client, ctx, version, sink := s.sessionID, s.client, s.ctx, s.protocol, s.sink
+	turn := &acpTurn{Turn: acp.NewTurn(), chunked: map[string]bool{}}
+	s.turn = turn
 	s.mu.Unlock()
-	if sessionID == "" {
+	if sessionID == "" || client == nil {
 		return fmt.Errorf("session not started")
 	}
 	go func() {
-		s.mu.Lock()
-		sink := s.sink
-		s.mu.Unlock()
-		if sink != nil {
-			_ = sink(protocol.Message{Type: protocol.TypeTurnStart, Payload: protocol.TurnStartPayload{TurnID: uuid.NewString()}})
-		}
-		raw, err := s.call("session/prompt", map[string]any{
-			"sessionId": sessionID,
-			"prompt":    []any{map[string]any{"type": "text", "text": text}},
-		}, 10*time.Minute)
-		status := promptStatus(raw, err)
-		if sink == nil {
-			return
-		}
-		// A failed prompt (bad credentials, a crashed agent) would otherwise
-		// look like a turn that finished with nothing to say.
-		if err != nil {
+		_ = sink(protocol.Message{Type: protocol.TypeTurnStart, Payload: protocol.TurnStartPayload{TurnID: uuid.NewString()}})
+		stopReason, err := turn.Prompt(ctx, client, version, sessionID, acp.PromptBlocks(text), 10*time.Minute)
+		status := "completed"
+		switch {
+		case err != nil:
+			// A failed prompt (bad credentials, a crashed agent) would otherwise
+			// look like a turn that finished with nothing to say.
+			status = "failed"
 			_ = sink(protocol.Message{Type: protocol.TypeError, Payload: protocol.ErrorPayload{Code: "acp_prompt", Message: err.Error()}})
+		case stopReason == "cancelled":
+			status = "cancelled"
 		}
 		_ = sink(protocol.Message{Type: protocol.TypeTurnEnd, Payload: protocol.TurnEndPayload{Status: status}})
 	}()
 	return nil
-}
-
-// promptStatus maps a session/prompt outcome to a turn-end status.
-func promptStatus(raw json.RawMessage, err error) string {
-	if err != nil {
-		return "failed"
-	}
-	var result struct {
-		StopReason string `json:"stopReason"`
-	}
-	if json.Unmarshal(raw, &result) == nil && result.StopReason == "cancelled" {
-		return "cancelled"
-	}
-	return "completed"
 }
 
 // RespondPermission answers the pending ACP request.
@@ -432,55 +304,25 @@ func (s *ACPSession) RespondPermission(response protocol.PermissionResponsePaylo
 	request, ok := s.permReqs[response.RequestID]
 	delete(s.permReqs, response.RequestID)
 	s.mu.Unlock()
-	if !ok {
-		return nil
+	if ok {
+		request.reply <- response.Approved
 	}
-	// RequestID is "acp-<json id>"; restore the original JSON id.
-	original := strings.TrimPrefix(request.requestID, "acp-")
-	optionID := ""
-	for id, kind := range request.options {
-		if response.Approved && (kind == "allow_once" || kind == "allow_always") {
-			optionID = id
-			break
-		}
-		if !response.Approved && (kind == "reject_once" || kind == "reject_always") {
-			optionID = id
-			break
-		}
-	}
-	if optionID == "" && len(request.options) > 0 {
-		for id := range request.options {
-			optionID = id
-			break
-		}
-	}
-	s.respond(json.RawMessage(original), map[string]any{
-		"outcome": map[string]any{"outcome": "selected", "optionId": optionID},
-	}, nil)
 	return nil
 }
 
 // Interrupt sends session/cancel.
 func (s *ACPSession) Interrupt() error {
 	s.mu.Lock()
-	sessionID := s.sessionID
+	sessionID, client := s.sessionID, s.client
 	s.mu.Unlock()
-	if sessionID == "" {
+	if sessionID == "" || client == nil {
 		return fmt.Errorf("session not started")
 	}
-	payload := map[string]any{
-		"jsonrpc": "2.0",
-		"method":  "session/cancel",
-		"params":  map[string]any{"sessionId": sessionID},
-	}
-	data, _ := json.Marshal(payload)
-	s.writeMu.Lock()
-	_, err := s.stdin.Write(append(data, '\n'))
-	s.writeMu.Unlock()
-	return err
+	return acp.Cancel(client, sessionID)
 }
 
-// Stop closes the ACP transport and process.
+// Stop closes the ACP transport and process; pending permission requests
+// are denied.
 func (s *ACPSession) Stop() error {
 	s.mu.Lock()
 	if s.stopped {
@@ -488,8 +330,11 @@ func (s *ACPSession) Stop() error {
 		return nil
 	}
 	s.stopped = true
-	cmd := s.cmd
+	cmd, cancel := s.cmd, s.cancel
 	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	if cmd != nil && cmd.Process != nil {
 		_ = cmd.Process.Kill()
 	}

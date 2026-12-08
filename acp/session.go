@@ -17,10 +17,13 @@ type Capabilities struct {
 	LoadSession bool
 }
 
-// ClientInfo names the host to the agent.
+// ClientInfo names the host to the agent and what it serves.
 type ClientInfo struct {
 	Name    string
 	Version string
+	// FS says the host answers fs/read_text_file and fs/write_text_file, so
+	// the agent may ask it for files instead of reading them itself.
+	FS bool
 }
 
 // Initialize negotiates the protocol. mode is "1", "2" or "auto" (or
@@ -44,7 +47,7 @@ func Initialize(ctx context.Context, c *Client, mode string, info ClientInfo) (i
 			params = map[string]any{
 				"protocolVersion": 1,
 				"clientCapabilities": map[string]any{
-					"fs":       map[string]any{"readTextFile": true, "writeTextFile": true},
+					"fs":       map[string]any{"readTextFile": info.FS, "writeTextFile": info.FS},
 					"terminal": false,
 				},
 				"clientInfo": map[string]any{"name": info.Name, "version": info.Version},
