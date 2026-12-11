@@ -258,6 +258,7 @@ var ErrNoIdle = errors.New("ACP v2 prompt did not reach idle")
 type Turn struct {
 	prompted atomic.Bool
 	idle     chan string
+	usage    atomic.Pointer[Usage]
 }
 
 // NewTurn prepares a turn.
@@ -266,6 +267,9 @@ func NewTurn() *Turn { return &Turn{idle: make(chan string, 1)} }
 // Observe watches the session's updates for the end of a v2 turn.
 func (t *Turn) Observe(u Update) {
 	if u.Type == UpdateState && u.State == "idle" && t.prompted.Load() {
+		if u.Usage != nil {
+			t.usage.Store(u.Usage)
+		}
 		select {
 		case t.idle <- u.StopReason:
 		default:
@@ -283,8 +287,12 @@ func (t *Turn) Prompt(ctx context.Context, c *Client, protocol int, sessionID st
 	}
 	var result struct {
 		StopReason string `json:"stopReason"`
+		turnUsage
 	}
 	_ = json.Unmarshal(raw, &result)
+	if usage := result.usage(); usage != nil {
+		t.usage.Store(usage)
+	}
 	if protocol == 2 && result.StopReason == "" {
 		select {
 		case result.StopReason = <-t.idle:
@@ -296,6 +304,9 @@ func (t *Turn) Prompt(ctx context.Context, c *Client, protocol int, sessionID st
 	}
 	return result.StopReason, nil
 }
+
+// Usage returns what the turn spent, or nil when the agent did not say.
+func (t *Turn) Usage() *Usage { return t.usage.Load() }
 
 // Cancel asks the agent to stop the session's current turn.
 func Cancel(c *Client, sessionID string) error {

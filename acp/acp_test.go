@@ -239,3 +239,41 @@ func TestPromptBlocksImages(t *testing.T) {
 		t.Fatalf("image = %+v", image)
 	}
 }
+
+func TestTurnReportsUsage(t *testing.T) {
+	const spent = `"usage":{"totalTokens":100,"inputTokens":10,"outputTokens":20,"cachedReadTokens":65,"cachedWriteTokens":5},"_meta":{"quota":{"model_usage":[{"model":"small","token_count":{"totalTokens":1}},{"model":"big","token_count":{"totalTokens":99}}]}}`
+	want := Usage{InputTokens: 10, OutputTokens: 20, CachedReadTokens: 65, CachedWriteTokens: 5, Model: "big"}
+	for name, tc := range map[string]struct {
+		protocol     int
+		result, idle string
+		want         *Usage
+	}{
+		"v1":         {1, `{"stopReason":"end_turn",` + spent + `}`, "", &want},
+		"v2":         {2, `{"messageId":"m"}`, `{"sessionUpdate":"state_update","state":"idle","stopReason":"end_turn",` + spent + `}`, &want},
+		"not given":  {1, `{"stopReason":"end_turn"}`, "", nil},
+		"null":       {1, `{"stopReason":"end_turn","usage":null,"_meta":null}`, "", nil},
+		"unreadable": {1, `{"usage":"lots","_meta":[],"stopReason":"end_turn"}`, "", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			turn := NewTurn()
+			c := fakeAgent(t, Handlers{Notify: func(_ string, params json.RawMessage) {
+				if u, ok := DecodeUpdate(params); ok {
+					turn.Observe(u)
+				}
+			}}, func(_ string, _ json.RawMessage, notify func(string)) (string, string) {
+				if tc.idle != "" {
+					go notify(tc.idle)
+				}
+				return tc.result, ""
+			})
+			stop, err := turn.Prompt(context.Background(), c, tc.protocol, "s", PromptBlocks("hi"), 5*time.Second)
+			if err != nil || stop != "end_turn" {
+				t.Fatalf("stop %q err %v", stop, err)
+			}
+			got := turn.Usage()
+			if (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
+				t.Fatalf("usage = %+v", got)
+			}
+		})
+	}
+}

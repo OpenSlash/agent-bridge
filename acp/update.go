@@ -40,7 +40,9 @@ type Update struct {
 	// State updates (v2).
 	State      string
 	StopReason string
-	Raw        json.RawMessage
+	// Usage is what the turn that ended spent, when the agent says.
+	Usage *Usage
+	Raw   json.RawMessage
 }
 
 // DecodeUpdate reads the params of a session/update notification.
@@ -64,6 +66,7 @@ func DecodeUpdate(params json.RawMessage) (Update, bool) {
 		MessageID     string          `json:"messageId"`
 		State         string          `json:"state"`
 		StopReason    string          `json:"stopReason"`
+		turnUsage
 	}
 	if json.Unmarshal(msg.Update, &u) != nil {
 		return Update{}, false
@@ -71,7 +74,7 @@ func DecodeUpdate(params json.RawMessage) (Update, bool) {
 	out := Update{
 		SessionID: msg.SessionID, Type: u.SessionUpdate, MessageID: u.MessageID,
 		ToolCallID: u.ToolCallID, ToolName: u.ToolName, Title: u.Title, ToolKind: u.Kind, Status: u.Status,
-		State: u.State, StopReason: u.StopReason, Raw: msg.Update,
+		State: u.State, StopReason: u.StopReason, Usage: u.usage(), Raw: msg.Update,
 	}
 	if out.ToolName == "" {
 		out.ToolName = u.Title
