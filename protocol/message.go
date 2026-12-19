@@ -168,6 +168,7 @@ type ControlPayload struct {
 
 // KeepalivePayload 心跳
 type KeepalivePayload struct {
+	ACPSettings      *[]ACPSetting       `json:"acp_settings,omitempty"` // nil: unchanged; empty: clear all
 	Thinking         bool                `json:"thinking"`
 	Mode             string              `json:"mode"`                         // local / remote
 	Model            string              `json:"model,omitempty"`              // 当前模型（可能在会话中切换）

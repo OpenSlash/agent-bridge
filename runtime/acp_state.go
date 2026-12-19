@@ -15,10 +15,15 @@ import (
 // models either as the `models` object or as a config option of category
 // "model"; the config option wins because it is the newer protocol.
 type acpState struct {
-	commands      []protocol.SlashCommandEntry
-	models        []protocol.RuntimeModelInfo
-	currentModel  string
-	modelConfigID string
+	settings       []protocol.ACPSetting
+	legacyMode     protocol.ACPSetting
+	legacyModels   *acpModelsField
+	configRevision uint64
+	modeRevision   uint64
+	commands       []protocol.SlashCommandEntry
+	models         []protocol.RuntimeModelInfo
+	currentModel   string
+	modelConfigID  string
 }
 
 type acpModelsField struct {
@@ -31,6 +36,9 @@ type acpModelsField struct {
 }
 
 type acpConfigOption struct {
+	ConfigID     string          `json:"configId"`
+	Name         string          `json:"name"`
+	Description  string          `json:"description"`
 	ID           string          `json:"id"`
 	Category     string          `json:"category"`
 	Type         string          `json:"type"`
@@ -47,12 +55,17 @@ type acpSelectValue struct {
 // applySession reads a session/new or session/load result.
 func (st *acpState) applySession(raw json.RawMessage) {
 	var result struct {
+		Modes         *acpModes         `json:"modes"`
 		Models        *acpModelsField   `json:"models"`
 		ConfigOptions []acpConfigOption `json:"configOptions"`
 	}
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return
 	}
+	if result.Modes != nil {
+		st.setModes(*result.Modes)
+	}
+	st.legacyModels = result.Models
 	if result.Models != nil {
 		st.applyModels(*result.Models)
 	}
@@ -72,23 +85,6 @@ func (st *acpState) applyModels(field acpModelsField) {
 	}
 	st.models = models
 	st.currentModel = field.CurrentModelID
-}
-
-func (st *acpState) applyConfigOptions(options []acpConfigOption) {
-	for _, option := range options {
-		if option.Category != "model" || option.Type != "select" {
-			continue
-		}
-		var current string
-		_ = json.Unmarshal(option.CurrentValue, &current)
-		st.modelConfigID = option.ID
-		st.currentModel = current
-		st.models = st.models[:0]
-		for _, value := range flattenSelectOptions(option.Options) {
-			st.models = append(st.models, protocol.RuntimeModelInfo{ID: value.Value, Title: value.Name, Detail: value.Description})
-		}
-		return
-	}
 }
 
 // flattenSelectOptions accepts both a flat option list and groups of options.
@@ -160,6 +156,8 @@ func (s *ACPSession) Models() ([]protocol.RuntimeModelInfo, string) {
 
 // SetModel switches the session's model.
 func (s *ACPSession) SetModel(model string) error {
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
 	model = strings.TrimSpace(model)
 	s.mu.Lock()
 	sessionID, configID := s.sessionID, s.state.modelConfigID
@@ -171,18 +169,7 @@ func (s *ACPSession) SetModel(model string) error {
 		return fmt.Errorf("model is required")
 	}
 	if configID != "" {
-		raw, err := s.call("session/set_config_option", map[string]any{"sessionId": sessionID, "configId": configID, "value": model}, 30*time.Second)
-		if err != nil {
-			return err
-		}
-		var result struct {
-			ConfigOptions []acpConfigOption `json:"configOptions"`
-		}
-		_ = json.Unmarshal(raw, &result)
-		s.mu.Lock()
-		s.state.applyConfigOptions(result.ConfigOptions)
-		s.state.currentModel = model
-		s.mu.Unlock()
+		return s.setOption(sessionID, configID, model)
 	} else {
 		if _, err := s.call("session/set_model", map[string]any{"sessionId": sessionID, "modelId": model}, 30*time.Second); err != nil {
 			return err
@@ -201,6 +188,7 @@ func (s *ACPSession) emitState() {
 	sink := s.sink
 	models := append([]protocol.RuntimeModelInfo(nil), s.state.models...)
 	current := s.state.currentModel
+	settings := s.state.snapshotSettings()
 	s.mu.Unlock()
 	if sink == nil {
 		return
@@ -209,6 +197,7 @@ func (s *ACPSession) emitState() {
 		Type: protocol.TypeKeepalive,
 		Payload: protocol.KeepalivePayload{
 			Mode:           "live",
+			ACPSettings:    &settings,
 			Model:          current,
 			RuntimeCatalog: []protocol.RuntimeCapability{{ID: s.RuntimeID(), Models: models, DefaultModel: current}},
 		},

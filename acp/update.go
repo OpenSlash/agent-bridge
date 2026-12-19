@@ -18,6 +18,7 @@ const (
 	UpdateState          = "state_update"
 	UpdateCommands       = "available_commands_update"
 	UpdateConfigOptions  = "config_option_update"
+	UpdateCurrentMode    = "current_mode_update"
 	UpdateCurrentModel   = "current_model_update"
 )
 

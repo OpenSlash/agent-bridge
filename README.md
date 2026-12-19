@@ -13,6 +13,17 @@ and Claude CLI sessions over remote transports.
   and MCP server configuration. Hosts keep the policy: which tools to allow and
   where files may go.
 
+## Live ACP settings
+
+`ACPSession` sends a complete `acp_settings` array on its catalog keepalives.
+An empty array clears previous choices; missing means no update. Render the
+reported names and descriptions as plain text. Use `SetACPSetting(kind, id,
+value)` with the IDs from that snapshot. Legacy `mode`, `select` (including
+grouped choices) and `boolean` are supported. Boolean IDs are `true` and
+`false` strings; the runtime sends JSON booleans to the agent. Model selection
+still uses `Models` and `SetModel`. Wait for the next catalog before changing
+the displayed selection. Choices and modes may change on any agent update.
+
 ## Development
 
 ```bash
