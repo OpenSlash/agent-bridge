@@ -43,6 +43,9 @@ type ACPSession struct {
 	cancel    context.CancelFunc
 	stopped   bool
 
+	// Serialize client settings writes without blocking agent notifications.
+	settingsMu sync.Mutex
+
 	permReqs map[string]acpPermissionRequest
 	turn     *acpTurn
 	state    acpState
@@ -126,6 +129,7 @@ func (s *ACPSession) Start(cfg ACPConfig, sink func(protocol.Message) error) (st
 	}
 	cwd := cfg.WorkingDir
 	var raw json.RawMessage
+	var switched bool
 	sessionID := cfg.SessionID
 	if sessionID != "" {
 		if raw, err = acp.ResumeSession(ctx, client, version, sessionID, cwd, cfg.MCPServers); err != nil {
@@ -139,12 +143,15 @@ func (s *ACPSession) Start(cfg ACPConfig, sink func(protocol.Message) error) (st
 		}
 		// In auto mode Claude's adapter denies every tool on its own; in
 		// default it asks, and the request reaches the user.
-		_, _, _ = acp.LeaveAutoMode(ctx, client, sessionID, raw)
+		_, switched, _ = acp.LeaveAutoMode(ctx, client, sessionID, raw)
 	}
 	s.mu.Lock()
 	s.protocol = version
 	s.sessionID = sessionID
 	s.state.applySession(raw)
+	if switched {
+		s.state.setMode("default")
+	}
 	s.mu.Unlock()
 	s.emitState()
 	return sessionID, nil
@@ -160,7 +167,11 @@ func (s *ACPSession) handleNotification(method string, params json.RawMessage) {
 	}
 	s.mu.Lock()
 	turn := s.turn
+	foreign := s.sessionID != "" && update.SessionID != "" && update.SessionID != s.sessionID
 	s.mu.Unlock()
+	if foreign {
+		return
+	}
 	if turn != nil {
 		turn.Observe(update)
 	}
@@ -194,11 +205,21 @@ func (s *ACPSession) handleNotification(method string, params json.RawMessage) {
 			s.state.applyCommands(u.Commands)
 			s.mu.Unlock()
 		}
+	case acp.UpdateCurrentMode:
+		var u struct {
+			ModeID string `json:"currentModeId"`
+		}
+		if json.Unmarshal(update.Raw, &u) == nil && u.ModeID != "" {
+			s.mu.Lock()
+			s.state.setMode(u.ModeID)
+			s.mu.Unlock()
+			s.emitState()
+		}
 	case acp.UpdateConfigOptions:
 		var u struct {
 			ConfigOptions []acpConfigOption `json:"configOptions"`
 		}
-		if json.Unmarshal(update.Raw, &u) == nil {
+		if json.Unmarshal(update.Raw, &u) == nil && u.ConfigOptions != nil {
 			s.mu.Lock()
 			s.state.applyConfigOptions(u.ConfigOptions)
 			s.mu.Unlock()
