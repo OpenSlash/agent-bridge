@@ -511,6 +511,12 @@ func (s *Service) startCodexProcessBridge(cmd *exec.Cmd, stdin io.WriteCloser, s
 				}
 			}
 
+			switch envelope.Method {
+			case "item/started", "item/completed", "turn/plan/updated":
+				if s.LocalMode() && s.activity.notify(envelope.Method, envelope.Params) && envelope.Method == "turn/plan/updated" {
+					continue
+				}
+			}
 			translatedLines := liveAdapter.TranslateNotification(envelope)
 			if len(translatedLines) > 0 {
 				s.markCodexObservedLiveOutput()
