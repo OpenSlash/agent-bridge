@@ -31,6 +31,7 @@ type ACPConfig struct {
 // protocol messages and forwards user prompts as session/prompt requests. The
 // protocol itself is the acp package's; this type turns it into a Session.
 type ACPSession struct {
+	activity  activityObserver
 	mu        sync.Mutex
 	cmd       *exec.Cmd
 	client    *acp.Client
@@ -163,6 +164,12 @@ func (s *ACPSession) handleNotification(method string, params json.RawMessage) {
 	s.mu.Unlock()
 	if turn != nil {
 		turn.Observe(update)
+	}
+	switch update.Type {
+	case acp.UpdateToolCall, acp.UpdateToolCallUpdate, acp.UpdatePlan:
+		if s.activity.notify(update.Type, update.Raw) {
+			return
+		}
 	}
 	switch update.Type {
 	case acp.UpdateMessageChunk:

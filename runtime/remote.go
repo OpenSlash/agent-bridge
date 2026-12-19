@@ -106,6 +106,7 @@ type messageSink func(protocol.Message) error
 
 // Service 管理 remote 代理的生命周期
 type Service struct {
+	activity                          activityObserver
 	mu                                sync.Mutex
 	wsMu                              sync.Mutex
 	stdinMu                           sync.Mutex
