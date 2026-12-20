@@ -161,7 +161,15 @@ func (s *ACPSession) setOption(sid, id string, value any) error {
 	s.mu.Lock()
 	rev := s.state.configRevision
 	s.mu.Unlock()
-	raw, err := s.call("session/set_config_option", map[string]any{"sessionId": sid, "configId": id, "value": value}, 30*time.Second)
+	// ACP discriminates option values by wire type ("id" for select),
+	// not by the setting kind displayed to the user.
+	valueType := "id"
+	if _, ok := value.(bool); ok {
+		valueType = "boolean"
+	}
+	raw, err := s.call("session/set_config_option", map[string]any{
+		"sessionId": sid, "configId": id, "type": valueType, "value": value,
+	}, 30*time.Second)
 	if err != nil {
 		return fmt.Errorf("set ACP option: %w", err)
 	}

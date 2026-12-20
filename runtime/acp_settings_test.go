@@ -46,8 +46,8 @@ func TestACPSettingsReplacement(t *testing.T) {
 
 func TestACPSettingsRPC(t *testing.T) {
 	for _, tc := range []struct{ kind, id, value, method, params, notification, reply, want string }{
-		{"boolean", "intro", "true", "session/set_config_option", `{"configId":"intro","sessionId":"s","value":true}`, "", `{"configOptions":[{"id":"intro","type":"boolean","currentValue":true}]}`, "true"},
-		{"select", "style", "plan", "session/set_config_option", `{"configId":"style","sessionId":"s","value":"plan"}`, "", catalog, "ask"},
+		{"boolean", "intro", "true", "session/set_config_option", `{"configId":"intro","sessionId":"s","type":"boolean","value":true}`, "", `{"configOptions":[{"id":"intro","type":"boolean","currentValue":true}]}`, "true"},
+		{"select", "style", "plan", "session/set_config_option", `{"configId":"style","sessionId":"s","type":"id","value":"plan"}`, "", catalog, "ask"},
 		{"mode", "mode", "plan", "session/set_mode", `{"modeId":"plan","sessionId":"s"}`, `{"sessionUpdate":"current_mode_update","currentModeId":"ask"}`, `{}`, "ask"},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
