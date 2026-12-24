@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -57,6 +58,11 @@ func TestACPAgentProcess(t *testing.T) {
 				update(enc, map[string]any{"sessionUpdate": "agent_message_chunk", "messageId": "m", "content": map[string]any{"type": "text", "text": "chose " + answer.Result.Outcome.OptionID}})
 				// v2 agents repeat a streamed message whole; it is not shown twice.
 				update(enc, map[string]any{"sessionUpdate": "agent_message", "messageId": "m", "content": []any{map[string]any{"type": "text", "text": "chose " + answer.Result.Outcome.OptionID}}})
+				reply["result"] = map[string]any{"stopReason": "end_turn"}
+			case "pieces":
+				for _, text := range []string{"one", " ", "two", "\n\n", "", "three"} {
+					update(enc, map[string]any{"sessionUpdate": "agent_message_chunk", "messageId": "m", "content": map[string]any{"type": "text", "text": text}})
+				}
 				reply["result"] = map[string]any{"stopReason": "end_turn"}
 			case "error":
 				reply["error"] = map[string]any{"code": -32603, "message": "Authentication Fails"}
@@ -181,5 +187,45 @@ func TestACPPromptOutcomeReachesClient(t *testing.T) {
 				t.Fatal("no turn-end")
 			}
 		})
+	}
+}
+
+func TestACPSessionKeepsBlankPieces(t *testing.T) {
+	var mu sync.Mutex
+	var texts []string
+	ended := make(chan struct{}, 1)
+	s := NewACPSession()
+	_, err := s.Start(ACPConfig{
+		Command:    os.Args[0],
+		Args:       []string{"-test.run=TestACPAgentProcess"},
+		WorkingDir: t.TempDir(),
+		Env:        []string{"ACP_TEST_AGENT=1", "ACP_TEST_PROMPT=pieces"},
+	}, func(msg protocol.Message) error {
+		mu.Lock()
+		defer mu.Unlock()
+		switch payload := msg.Payload.(type) {
+		case protocol.TextPayload:
+			texts = append(texts, payload.Data)
+		case protocol.TurnEndPayload:
+			ended <- struct{}{}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop()
+	if err := s.SendInput("go"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no turn-end")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"one", " ", "two", "\n\n", "three"}; !slices.Equal(texts, want) {
+		t.Fatalf("texts %q", texts)
 	}
 }

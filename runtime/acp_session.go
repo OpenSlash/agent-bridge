@@ -273,7 +273,9 @@ func (s *ACPSession) handleRequest(method string, params json.RawMessage) (any, 
 }
 
 func (s *ACPSession) emitText(text string, thinking bool) {
-	if strings.TrimSpace(text) == "" {
+	// Blank text counts: a streamed reply may send a space or a line break
+	// on its own.
+	if text == "" {
 		return
 	}
 	s.mu.Lock()
