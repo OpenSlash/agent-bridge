@@ -50,11 +50,15 @@ type Config struct {
 	SessionID        string
 	RuntimeSessionID string
 	Resume           bool
-	Management       bool
-	ClaudeEnabled    bool
-	CodexEnabled     bool
-	RuntimeCatalog   []protocol.RuntimeCapability
-	HostReadiness    protocol.HostReadiness
+	// SharedCodex lets a local session join a thread that another Codex
+	// client has open, on the app-server Codex's terminals share. Leave it
+	// off for a sandboxed session: that server runs outside the sandbox.
+	SharedCodex    bool
+	Management     bool
+	ClaudeEnabled  bool
+	CodexEnabled   bool
+	RuntimeCatalog []protocol.RuntimeCapability
+	HostReadiness  protocol.HostReadiness
 }
 
 type sdkControlRequest struct {
@@ -149,6 +153,7 @@ type Service struct {
 	rpcSeq                            int64
 	pendingRPC                        map[string]chan codexRPCResponse
 	codexTurnID                       string
+	codexShared                       *codexShared
 	pendingCodexThreadRebind          bool
 	codexInputAliases                 map[string]string
 	codexObservedThreadID             string
@@ -630,6 +635,7 @@ func (s *Service) StopWithReason(reason string) error {
 		s.codexTurnID = ""
 		s.codexAppServerURL = ""
 		s.pendingCodexThreadRebind = false
+		s.codexShared = nil
 		s.codexObservedThreadID = ""
 		s.codexObservedLiveOutput = false
 		s.codexSnapshotSyncing = false
@@ -741,6 +747,7 @@ func (s *Service) StopWithReason(reason string) error {
 	s.codexTurnID = ""
 	s.codexAppServerURL = ""
 	s.pendingCodexThreadRebind = false
+	s.codexShared = nil
 	s.codexObservedThreadID = ""
 	s.codexObservedLiveOutput = false
 	s.codexSnapshotSyncing = false

@@ -385,6 +385,8 @@ func (s *Service) startCodexProcessBridge(cmd *exec.Cmd, stdin io.WriteCloser, s
 			case envelope.isResponse():
 				s.resolveCodexRPCResponse(envelope)
 				continue
+			case s.foreignCodexThread(envelope.Params):
+				continue
 			case envelope.isRequest():
 				go s.handleCodexServerRequest(cmd, stdin, sessionID, envelope)
 				continue
@@ -395,7 +397,15 @@ func (s *Service) startCodexProcessBridge(cmd *exec.Cmd, stdin io.WriteCloser, s
 			historySyncer.HandleLine(line)
 
 			switch envelope.Method {
+			case "serverRequest/resolved":
+				// Answered elsewhere, or withdrawn: stop asking here.
+				s.cancelPendingPermission(codexResolvedRequestID(envelope.Params))
+			case "thread/settings/updated":
+				s.noteSharedSettings(sessionID, envelope.Params)
 			case "turn/started":
+				if turnID := codexStartedTurnID(envelope.Params); turnID != "" && s.isCodexShared() {
+					s.setCodexTurnID(turnID) // it may be the other client's turn
+				}
 				lastFailureMessage = ""
 				didEmitFailureMessage = false
 				threadID := s.adoptCodexRuntimeThread(sessionID, codexNotificationThreadID(envelope.Params))
@@ -1199,7 +1209,9 @@ func (s *Service) scheduleCodexThreadSnapshotSync(sessionID, threadID string) {
 	}
 
 	s.mu.Lock()
-	if !s.running || s.runtime != runtimeCodex || s.codexSnapshotSyncing {
+	// A shared thread reports every item as it happens, and reading a long
+	// one back whole would weigh on the server the others use.
+	if !s.running || s.runtime != runtimeCodex || s.codexSnapshotSyncing || s.codexShared != nil {
 		s.mu.Unlock()
 		return
 	}
@@ -1427,6 +1439,13 @@ func (s *Service) startCodexTurn(content string) error {
 		"sandboxPolicy":  codexSandboxPolicy(s.getCurrentDir(), s.getCurrentSandboxMode()),
 		"cwd":            s.getCurrentDir(),
 	}
+	shared := s.isCodexShared()
+	if shared {
+		delete(params, "approvalPolicy")
+		delete(params, "sandboxPolicy")
+		delete(params, "cwd")
+		s.addSharedTurnSettings(params)
+	}
 	if effort := strings.TrimSpace(s.getCurrentReasoningEffort()); effort != "" {
 		params["effort"] = effort
 	}
@@ -1442,7 +1461,7 @@ func (s *Service) startCodexTurn(content string) error {
 
 	var result codexTurnStartResult
 	if err := s.codexCall("turn/start", params, &result); err != nil {
-		if !isCodexThreadUnavailable(err) {
+		if shared || !isCodexThreadUnavailable(err) {
 			return err
 		}
 		if fallbackErr := s.startFallbackCodexThread(); fallbackErr != nil {

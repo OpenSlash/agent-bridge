@@ -287,6 +287,21 @@ func (s *Service) writeClaudeUserMessage(content string) error {
 }
 
 func (s *Service) restartCommand(sessionID, workingDir, model string, applyModel bool, permissionMode, sandboxMode string, resume bool) error {
+	if s.isCodexShared() {
+		// Another client runs this thread too: a change goes with the next
+		// turn instead of a restart, and the folder is not ours to move.
+		if !resume || strings.TrimSpace(workingDir) != "" && filepath.Clean(workingDir) != filepath.Clean(s.getCurrentDir()) {
+			return fmt.Errorf("this session is open in another Codex client; it cannot be restarted or moved from here")
+		}
+		if applyModel {
+			s.mu.Lock()
+			s.currentModel = strings.TrimSpace(model)
+			s.mu.Unlock()
+		}
+		// Changed modes are set by the caller; the ones passed here may be
+		// mere defaults.
+		return nil
+	}
 	targetDir := workingDir
 	if strings.TrimSpace(targetDir) != "" {
 		resolvedTargetDir, err := resolveDirectoryWithinUserHome(targetDir, s.getCurrentDir(), false)
@@ -516,6 +531,7 @@ func (s *Service) markDisconnected() {
 	s.pendingRPC = nil
 	s.codexTurnID = ""
 	s.codexAppServerURL = ""
+	s.codexShared = nil
 	s.codexObservedThreadID = ""
 	s.codexObservedLiveOutput = false
 	s.codexSnapshotSyncing = false
