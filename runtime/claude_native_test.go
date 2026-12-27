@@ -88,20 +88,23 @@ func fakeClaude() {
 	os.Exit(0)
 }
 
+func writeFile(t *testing.T, path, line string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(line+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // startFakeClaude starts a native session on fakeClaude and returns its frames.
 func startFakeClaude(t *testing.T, cfg Config) (*Service, chan protocol.Message) {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	setHome(t, home)
 	if cfg.Resume { // only a conversation that has a transcript is resumed
-		project := filepath.Join(home, ".claude", "projects", "p")
-		if err := os.MkdirAll(project, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(project, cfg.SessionID+".jsonl"), []byte("{}\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, filepath.Join(home, ".claude", "projects", "p", cfg.SessionID+".jsonl"), "{}")
 	}
 	t.Setenv(fakeClaudeEnv, "1")
 	exe, err := os.Executable()

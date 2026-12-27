@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/OpenSlash/agent-bridge/internal/toolpaths"
 )
 
 type CodexSessionResolution struct {
@@ -104,12 +106,7 @@ func ResolveCodexSessionStart(requestedRuntimeSessionID, cwd string, resume bool
 }
 
 func findCodexRolloutPath(runtimeSessionID string) (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-
-	pattern := filepath.Join(home, ".codex", "sessions", "*", "*", "*", "*"+strings.TrimSpace(runtimeSessionID)+".jsonl")
+	pattern := filepath.Join(toolpaths.CodexDir(), "sessions", "*", "*", "*", "*"+strings.TrimSpace(runtimeSessionID)+".jsonl")
 	matches, err := filepath.Glob(pattern)
 	if err != nil {
 		return "", err
@@ -145,17 +142,12 @@ func findCodexRolloutPath(runtimeSessionID string) (string, error) {
 }
 
 func findRecentCodexRolloutSession(cwd string, maxAge time.Duration) (runtimeSessionID, path string, ok bool, err error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", "", false, err
-	}
-
 	targetCWD := filepath.Clean(strings.TrimSpace(cwd))
 	if targetCWD == "" || targetCWD == "." {
 		return "", "", false, nil
 	}
 
-	matches, err := filepath.Glob(filepath.Join(home, ".codex", "sessions", "*", "*", "*", "*.jsonl"))
+	matches, err := filepath.Glob(filepath.Join(toolpaths.CodexDir(), "sessions", "*", "*", "*", "*.jsonl"))
 	if err != nil {
 		return "", "", false, err
 	}
@@ -198,17 +190,12 @@ func findRecentCodexRolloutSession(cwd string, maxAge time.Duration) (runtimeSes
 }
 
 func ListCodexLocalSessions(cwd string, includeAll bool) ([]CodexLocalSession, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil, err
-	}
-
 	targetCWD := filepath.Clean(strings.TrimSpace(cwd))
 	if !includeAll && (targetCWD == "" || targetCWD == ".") {
 		return nil, nil
 	}
 
-	matches, err := filepath.Glob(filepath.Join(home, ".codex", "sessions", "*", "*", "*", "*.jsonl"))
+	matches, err := filepath.Glob(filepath.Join(toolpaths.CodexDir(), "sessions", "*", "*", "*", "*.jsonl"))
 	if err != nil {
 		return nil, err
 	}

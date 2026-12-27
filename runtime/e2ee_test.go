@@ -13,7 +13,7 @@ import (
 
 func TestContentProtectorProtectHistoryBatch(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	protector, err := newContentProtector()
 	if err != nil {
@@ -72,7 +72,7 @@ func TestContentProtectorProtectHistoryBatch(t *testing.T) {
 
 func TestContentProtectorBuildSessionKeyResponseWrapsScopedSessionKey(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	protector, err := newContentProtector()
 	if err != nil {
@@ -147,7 +147,7 @@ func TestBuildProtectedMetaIncludesPermissionFields(t *testing.T) {
 
 func TestContentProtectorRoundTripsRealtimeSessionPayload(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	protector, err := newContentProtector()
 	if err != nil {
@@ -184,7 +184,7 @@ func TestContentProtectorRoundTripsRealtimeSessionPayload(t *testing.T) {
 
 func TestContentProtectorRoundTripsRealtimeManagerPayload(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	protector, err := newContentProtector()
 	if err != nil {

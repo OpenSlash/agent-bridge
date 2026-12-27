@@ -358,7 +358,7 @@ func TestResolveCommandPathAbsolute(t *testing.T) {
 
 func TestResolveCommandPathFromCommonLocation(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 	t.Setenv("PATH", "")
 
 	commandDir := filepath.Join(homeDir, ".local", "bin")
@@ -636,7 +636,7 @@ func TestClaudeStreamHistoryParserIgnoresSubtypeOnlySystemEvent(t *testing.T) {
 
 func TestFindRecentClaudeTranscriptSession(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	cwd := "/Users/jairoguo/Downloads/aabbcc"
 	projectDir := filepath.Join(homeDir, ".claude", "projects", encodeClaudeProjectPath(cwd))
@@ -674,7 +674,7 @@ func TestFindRecentClaudeTranscriptSession(t *testing.T) {
 
 func TestResolveClaudeSessionStartRemapsMissingResumeToRecentTranscript(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	cwd := "/Users/jairoguo/Downloads/aabbcc"
 	projectDir := filepath.Join(homeDir, ".claude", "projects", encodeClaudeProjectPath(cwd))
@@ -960,7 +960,7 @@ func TestBuildCodexDynamicToolResult(t *testing.T) {
 
 func TestResolveClaudeSessionStartRemapsMissingResumeToOlderTranscript(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	cwd := "/Users/jairoguo/Downloads/aabbcc"
 	projectDir := filepath.Join(homeDir, ".claude", "projects", encodeClaudeProjectPath(cwd))
@@ -999,7 +999,7 @@ func TestResolveClaudeSessionStartRemapsMissingResumeToOlderTranscript(t *testin
 
 func TestResolveClaudeSessionStartKeepsRequestedResumeWhenTranscriptExists(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	cwd := "/Users/jairoguo/Downloads/aabbcc"
 	projectDir := filepath.Join(homeDir, ".claude", "projects", encodeClaudeProjectPath(cwd))
@@ -1033,7 +1033,7 @@ func TestResolveClaudeSessionStartKeepsRequestedResumeWhenTranscriptExists(t *te
 
 func TestResolveClaudeSessionStartAdoptsOlderTranscriptWhenStartingWithoutSessionID(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	cwd := "/Users/jairoguo/works/develop/YY/Temp/ai-health-app-service"
 	projectDir := filepath.Join(homeDir, ".claude", "projects", encodeClaudeProjectPath(cwd))
@@ -1116,7 +1116,7 @@ func TestClaudeTranscriptParserMapsCompactBoundaryToSystemMessage(t *testing.T) 
 
 func TestSearchDirEntriesRecursive(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("HOME", root)
+	setHome(t, root)
 	if err := os.MkdirAll(filepath.Join(root, "src", "components"), 0o755); err != nil {
 		t.Fatalf("mkdir nested dir: %v", err)
 	}
@@ -1149,7 +1149,7 @@ func TestSearchDirEntriesRecursive(t *testing.T) {
 
 func TestSearchDirEntriesDefaultsToUserHome(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	projectDir := filepath.Join(homeDir, "project")
 	if err := os.MkdirAll(projectDir, 0o755); err != nil {
@@ -1174,7 +1174,7 @@ func TestSearchDirEntriesDefaultsToUserHome(t *testing.T) {
 
 func TestSearchDirEntriesRejectsOutsideUserHome(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	outsideDir := t.TempDir()
 	if _, _, err := searchDirEntries(protocol.ListDirPayload{Path: outsideDir}); err == nil {
@@ -1184,7 +1184,7 @@ func TestSearchDirEntriesRejectsOutsideUserHome(t *testing.T) {
 
 func TestReadFilePreviewReturnsContentAndLanguage(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	filePath := filepath.Join(homeDir, "Sources", "App.swift")
 	if err := os.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
@@ -1218,7 +1218,7 @@ func TestReadFilePreviewReturnsContentAndLanguage(t *testing.T) {
 
 func TestReadFilePreviewRejectsOutsideUserHome(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	outsideDir := t.TempDir()
 	filePath := filepath.Join(outsideDir, "secret.txt")
@@ -1233,7 +1233,7 @@ func TestReadFilePreviewRejectsOutsideUserHome(t *testing.T) {
 
 func TestReadFilePreviewMarksBinaryContent(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	filePath := filepath.Join(homeDir, "image.bin")
 	if err := os.WriteFile(filePath, []byte{0x00, 0x01, 0x02, 0x03}, 0o644); err != nil {

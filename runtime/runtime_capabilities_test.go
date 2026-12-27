@@ -137,8 +137,7 @@ func TestRuntimeSlashCommandSourcesAreRuntimeSpecific(t *testing.T) {
 	mustMkdirAll(t, filepath.Join(project, ".codex", "commands"))
 	mustMkdirAll(t, filepath.Join(home, ".claude", "plugins", "marketplaces", "demo-plugin", "commands"))
 
-	t.Setenv("HOME", home)
-	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	setHome(t, home)
 
 	claudeSources, err := runtimeSlashCommandSources(runtimeClaude, project)
 	if err != nil {

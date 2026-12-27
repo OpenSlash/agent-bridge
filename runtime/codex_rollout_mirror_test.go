@@ -44,7 +44,7 @@ func TestCodexRolloutLineMarksTaskComplete(t *testing.T) {
 
 func TestAttachedCodexRolloutMirrorBeginTurnStartsAtEOF(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	cwd := "/tmp/project"
 	runtimeSessionID, rolloutPath := writeCodexRolloutForTest(t, homeDir, "2026", "04", "16", "019d9999-c287-7ab0-9ace-2794ff4801f1", cwd)
@@ -67,7 +67,7 @@ func TestAttachedCodexRolloutMirrorBeginTurnStartsAtEOF(t *testing.T) {
 
 func TestAttachedCodexRolloutMirrorPollEmitsNewAssistantOutput(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	cwd := filepath.Clean("/tmp/project")
 	_, rolloutPath := writeCodexRolloutForTest(t, homeDir, "2026", "04", "16", "019d9999-c287-7ab0-9ace-2794ff4801f1", cwd)
@@ -95,7 +95,7 @@ func TestAttachedCodexRolloutMirrorPollEmitsNewAssistantOutput(t *testing.T) {
 
 func TestAttachedCodexRolloutMirrorPollEmitsNewUserInput(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	cwd := filepath.Clean("/tmp/project")
 	_, rolloutPath := writeCodexRolloutForTest(t, homeDir, "2026", "04", "16", "019d9999-c287-7ab0-9ace-2794ff4801f1", cwd)
@@ -123,7 +123,7 @@ func TestAttachedCodexRolloutMirrorPollEmitsNewUserInput(t *testing.T) {
 
 func TestAttachedCodexRolloutMirrorPollSignalsTaskComplete(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	cwd := filepath.Clean("/tmp/project")
 	_, rolloutPath := writeCodexRolloutForTest(t, homeDir, "2026", "04", "16", "019d9999-c287-7ab0-9ace-2794ff4801f1", cwd)

@@ -10,7 +10,7 @@ import (
 
 func TestFindRecentCodexRolloutSession(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	cwd := "/Users/jairoguo/develops/Projects/acw2a"
 	oldID, oldPath := writeCodexRolloutForTest(t, homeDir, "2026", "04", "15", "019d85e6-ef6c-7e52-87b1-ea1ae4cfee28", cwd)
@@ -38,7 +38,7 @@ func TestFindRecentCodexRolloutSession(t *testing.T) {
 
 func TestResolveCodexSessionStartKeepsRequestedSessionWhenRequestedResumeRolloutMissing(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	cwd := "/Users/jairoguo/develops/Projects/acw2a"
 	writeCodexRolloutForTest(t, homeDir, "2026", "04", "16", "019d942f-c287-7ab0-9ace-2794ff4801f1", cwd)
@@ -64,7 +64,7 @@ func TestResolveCodexSessionStartKeepsRequestedSessionWhenRequestedResumeRollout
 
 func TestResolveCodexSessionStartKeepsRequestedResumeWhenRolloutExists(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	cwd := "/Users/jairoguo/develops/Projects/acw2a"
 	requestedID, requestedPath := writeCodexRolloutForTest(t, homeDir, "2026", "04", "16", "019d942f-c287-7ab0-9ace-2794ff4801f1", cwd)
@@ -89,7 +89,7 @@ func TestResolveCodexSessionStartKeepsRequestedResumeWhenRolloutExists(t *testin
 
 func TestResolveCodexSessionStartAdoptsRecentRolloutWhenStartingWithoutRuntimeSessionID(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	cwd := "/Users/jairoguo/develops/Projects/acw2a"
 	rolloutID, rolloutPath := writeCodexRolloutForTest(t, homeDir, "2026", "04", "16", "019d942f-c287-7ab0-9ace-2794ff4801f1", cwd)
@@ -114,7 +114,7 @@ func TestResolveCodexSessionStartAdoptsRecentRolloutWhenStartingWithoutRuntimeSe
 
 func TestListCodexLocalSessionsIncludesOlderProviderHiddenSessions(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	cwd := "/Users/jairoguo/works/develop/YY/Operation/wechat"
 	oldID, oldPath := writeCodexRolloutForTest(t, homeDir, "2026", "03", "23", "019d1afc-5919-7c82-8269-f976eaa48af6", cwd)

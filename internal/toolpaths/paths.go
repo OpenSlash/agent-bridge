@@ -8,6 +8,9 @@ import (
 )
 
 func ClaudeDir() string {
+	if custom := strings.TrimSpace(os.Getenv("CLAUDE_CONFIG_DIR")); custom != "" {
+		return custom
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""

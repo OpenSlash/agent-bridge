@@ -140,7 +140,7 @@ func startShared(t *testing.T, mode string, share bool) (*Service, chan protocol
 		t.Fatal(err)
 	}
 	// The bridge resumes only a thread whose file it finds.
-	t.Setenv("HOME", dir)
+	setHome(t, dir)
 	sessions := filepath.Join(dir, ".codex", "sessions", "2026", "01", "01")
 	if err := os.MkdirAll(sessions, 0o700); err != nil {
 		t.Fatal(err)
