@@ -318,7 +318,9 @@ func (s *Service) shouldAutoApproveTool(toolName string, input map[string]any) b
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.currentPermissionMode == protocol.PermissionModeBypassPermissions {
+	// On a shared thread another client may have turned asking back on; a
+	// request that arrives is then meant to be answered by a person.
+	if s.currentPermissionMode == protocol.PermissionModeBypassPermissions && s.codexShared == nil {
 		return true
 	}
 

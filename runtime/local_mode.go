@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/OpenSlash/agent-bridge/internal/applog"
 	"github.com/OpenSlash/agent-bridge/protocol"
 
 	"github.com/google/uuid"
@@ -76,6 +78,7 @@ func (s *Service) StartLocal(cfg *Config, sink func(protocol.Message) error) (st
 		SessionID:        cfg.SessionID,
 		RuntimeSessionID: cfg.RuntimeSessionID,
 		Resume:           cfg.Resume,
+		SharedCodex:      cfg.SharedCodex,
 		ClaudeEnabled:    cfg.ClaudeEnabled,
 		CodexEnabled:     cfg.CodexEnabled,
 		RuntimeCatalog:   append([]protocol.RuntimeCapability(nil), cfg.RuntimeCatalog...),
@@ -100,11 +103,29 @@ func (s *Service) StartLocal(cfg *Config, sink func(protocol.Message) error) (st
 		cfg.SandboxMode,
 		cfg.Resume,
 	)
+	var shared *codexJoin
 	if bootstrapErr != nil {
 		_ = stdinPipe.Close()
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
+		// Codex's node launcher hands a termination on to its app-server,
+		// which a kill would leave behind.
+		terminateProcess(cmd)
+		if cfg.SharedCodex && runtimeKind == runtimeCodex && cfg.Resume && isCodexThreadBusy(bootstrapErr) {
+			go func(cmd *exec.Cmd) { _ = cmd.Wait() }(cmd)
+			threadID := strings.TrimSpace(cfg.RuntimeSessionID)
+			if threadID == "" {
+				threadID = strings.TrimSpace(cfg.SessionID)
+			}
+			var joinErr error
+			if shared, joinErr = s.joinSharedCodex(cwd, threadID); joinErr != nil {
+				applog.Info.Printf("[Remote] codex shared thread unavailable: thread=%s err=%v", threadID, joinErr)
+			}
 		}
+	}
+	if shared != nil {
+		cmd, stdinPipe, stdoutPipe, stdoutReader = shared.cmd, shared.stdin, shared.stdout, shared.reader
+		bootstrap = runtimeBootstrap{RuntimeSessionID: shared.threadID, Model: shared.settings.model, WorkingDir: shared.cwd}
+		cfg.PermissionMode, cfg.SandboxMode = shared.settings.permissionMode, shared.settings.sandboxMode
+	} else if bootstrapErr != nil {
 		return "", fmt.Errorf("failed to bootstrap %s session: %w", adapter.Kind(), bootstrapErr)
 	}
 
@@ -156,6 +177,11 @@ func (s *Service) StartLocal(cfg *Config, sink func(protocol.Message) error) (st
 	s.rpcSeq = 0
 	s.codexTurnID = ""
 	s.codexAppServerURL = ""
+	s.codexShared = nil
+	if shared != nil {
+		s.codexShared = &shared.settings
+		s.codexTurnID = shared.turnID
+	}
 	s.localMode = true
 	s.sink = messageSink(sink)
 	s.mu.Unlock()
@@ -164,6 +190,12 @@ func (s *Service) StartLocal(cfg *Config, sink func(protocol.Message) error) (st
 	if err := s.sendCurrentKeepalive(cfg.SessionID); err != nil {
 		_ = s.StopWithReason("local-keepalive-failed")
 		return "", err
+	}
+	if shared != nil && shared.turnID != "" {
+		s.setThinking(true)
+		if err := s.StartAttachedTurn(); err != nil {
+			applog.Errorf("[Remote] codex shared turn-start failed: session=%s err=%v", cfg.SessionID, err)
+		}
 	}
 
 	return cfg.SessionID, nil
