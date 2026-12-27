@@ -29,6 +29,10 @@ func TestMain(m *testing.M) {
 		fakeCodex(mode)
 		return
 	}
+	if os.Getenv(fakeClaudeEnv) != "" {
+		fakeClaude()
+		return
+	}
 	os.Exit(m.Run())
 }
 

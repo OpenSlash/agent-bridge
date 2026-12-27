@@ -89,7 +89,7 @@ func (s *Service) startBridge() {
 					if handled {
 						continue
 					}
-					if writeErr := s.writeUserMessage(effectiveInput); writeErr != nil {
+					if writeErr := s.sendUserTurn(sessionID, effectiveInput); writeErr != nil {
 						applog.Errorf("[Remote] stdin write error: %v", writeErr)
 						_ = s.writeJSON(protocol.Message{
 							Type:      protocol.TypeText,
@@ -105,20 +105,6 @@ func (s *Service) startBridge() {
 					if content != "" {
 						applog.Info.Printf("[Remote] input received: session=%s chars=%d", sessionID, len(content))
 						inputSeq++
-					}
-
-					s.beginTurn()
-
-					turnMsg := protocol.Message{
-						Type:      protocol.TypeTurnStart,
-						SessionID: sessionID,
-						Payload: protocol.TurnStartPayload{
-							TurnID: fmt.Sprintf("turn-%d", time.Now().UnixMilli()),
-						},
-					}
-					if err := s.writeJSON(turnMsg); err != nil {
-						applog.Errorf("[Remote] WS write turn-start error: %v", err)
-						return
 					}
 				}
 			case protocol.TypeControl:
