@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/OpenSlash/agent-bridge/internal/applog"
 	"github.com/OpenSlash/agent-bridge/protocol"
@@ -223,18 +222,7 @@ func (s *Service) SendInput(content string) error {
 		return nil
 	}
 
-	if err := s.writeUserMessage(content); err != nil {
-		return err
-	}
-
-	s.beginTurn()
-	return s.writeJSON(protocol.Message{
-		Type:      protocol.TypeTurnStart,
-		SessionID: sessionID,
-		Payload: protocol.TurnStartPayload{
-			TurnID: fmt.Sprintf("turn-%d", time.Now().UnixMilli()),
-		},
-	})
+	return s.sendUserTurn(sessionID, content)
 }
 
 func (s *Service) Interrupt() error {

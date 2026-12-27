@@ -12,7 +12,7 @@ import (
 
 func TestBuildCodexSessionsResponseFiltersAndSorts(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 
 	older := writeCodexSessionFixture(t, home, "2026/07/26", "thread-old", "/work/project", "0.144.0", time.Unix(100, 0))
 	newer := writeCodexSessionFixture(t, home, "2026/07/27", "thread-new", "/work/project", "0.145.0", time.Unix(200, 0))
@@ -44,7 +44,7 @@ func TestBuildCodexSessionsResponseFiltersAndSorts(t *testing.T) {
 
 func TestBuildCodexSessionsResponseIncludesAllAndLimits(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	writeCodexSessionFixture(t, home, "2026/07/27", "thread-a", "/work/a", "0.145.0", time.Now())
 	writeCodexSessionFixture(t, home, "2026/07/28", "thread-b", "/work/b", "0.145.0", time.Now().Add(time.Minute))
 

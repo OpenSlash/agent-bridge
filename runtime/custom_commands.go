@@ -1,14 +1,11 @@
 package remote
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/OpenSlash/agent-bridge/internal/applog"
-	"github.com/OpenSlash/agent-bridge/protocol"
 )
 
 type customSlashCommandSpec struct {
@@ -129,7 +126,7 @@ func (s *Service) handleCodexCustomSlashCommand(
 	}
 
 	s.recordCodexInputAlias(expandedPrompt, strings.TrimSpace(rawInput))
-	if err := s.writeUserMessage(expandedPrompt); err != nil {
+	if err := s.sendUserTurn(sessionID, expandedPrompt); err != nil {
 		return true, err
 	}
 
@@ -139,14 +136,7 @@ func (s *Service) handleCodexCustomSlashCommand(
 		command,
 		len(expandedPrompt),
 	)
-	s.beginTurn()
-	return true, s.writeJSON(protocol.Message{
-		Type:      protocol.TypeTurnStart,
-		SessionID: sessionID,
-		Payload: protocol.TurnStartPayload{
-			TurnID: fmt.Sprintf("turn-%d", time.Now().UnixMilli()),
-		},
-	})
+	return true, nil
 }
 
 func (s *Service) recordCodexInputAlias(expandedPrompt, rawInput string) {

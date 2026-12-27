@@ -15,7 +15,7 @@ import (
 func TestResolveCreateSessionAttachmentsValidatesAndWritesImage(t *testing.T) {
 	cacheDir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cacheDir)
-	t.Setenv("HOME", cacheDir)
+	setHome(t, cacheDir)
 	data := []byte("fake-png-data")
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))
 
@@ -68,7 +68,7 @@ func TestResolveCreateSessionAttachmentsRejectsChecksumMismatch(t *testing.T) {
 func TestResolveCreateSessionAttachmentsCleansPartialWritesOnFailure(t *testing.T) {
 	cacheDir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cacheDir)
-	t.Setenv("HOME", cacheDir)
+	setHome(t, cacheDir)
 	data := []byte("first-image")
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))
 	_, err := resolveCreateSessionAttachments([]protocol.CreateSessionAttachmentRef{
@@ -118,7 +118,7 @@ func TestStopRemovesTemporaryAttachmentDirectories(t *testing.T) {
 func TestPrepareInputAttachmentsBuildsRuntimeInputAndTracksDirectory(t *testing.T) {
 	cacheDir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cacheDir)
-	t.Setenv("HOME", cacheDir)
+	setHome(t, cacheDir)
 	data := []byte("session-image")
 	service := NewService()
 	service.runtime = runtimeCodex

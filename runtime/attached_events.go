@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/OpenSlash/agent-bridge/internal/applog"
 	"github.com/OpenSlash/agent-bridge/protocol"
 )
 
@@ -100,6 +101,28 @@ func (s *Service) beginAttachedTurn(sessionID string) error {
 			TurnID: fmt.Sprintf("turn-%d", time.Now().UnixMilli()),
 		},
 	})
+}
+
+// sendUserTurn hands the agent a message. The turn starts first: an agent
+// that answers at once would otherwise end a turn that has not begun, and
+// clients would wait for its end forever.
+func (s *Service) sendUserTurn(sessionID, content string) error {
+	s.mu.Lock()
+	midTurn := s.turnActive
+	s.mu.Unlock()
+	if err := s.beginAttachedTurn(sessionID); err != nil {
+		return err
+	}
+	err := s.writeUserMessage(content)
+	if err == nil || midTurn {
+		return err
+	}
+	if status, ended := s.finishTurnOnExit(); ended {
+		if endErr := s.sendTurnEnd(sessionID, status); endErr != nil {
+			applog.Errorf("[Remote] turn-end after a failed send: %v", endErr)
+		}
+	}
+	return err
 }
 
 func (s *Service) StartAttachedTurn() error {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/OpenSlash/agent-bridge/internal/applog"
+	"github.com/OpenSlash/agent-bridge/internal/toolpaths"
 	"github.com/OpenSlash/agent-bridge/protocol"
 
 	"github.com/google/uuid"
@@ -716,20 +717,15 @@ func getBool(data map[string]any, key string) bool {
 }
 
 func findClaudeTranscriptPath(sessionID, cwd string) (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-
 	projectDir := encodeClaudeProjectPath(cwd)
 	if projectDir != "" {
-		candidate := filepath.Join(home, ".claude", "projects", projectDir, sessionID+".jsonl")
+		candidate := filepath.Join(toolpaths.ClaudeDir(), "projects", projectDir, sessionID+".jsonl")
 		if _, err := os.Stat(candidate); err == nil {
 			return candidate, nil
 		}
 	}
 
-	matches, err := filepath.Glob(filepath.Join(home, ".claude", "projects", "*", sessionID+".jsonl"))
+	matches, err := filepath.Glob(filepath.Join(toolpaths.ClaudeDir(), "projects", "*", sessionID+".jsonl"))
 	if err != nil {
 		return "", err
 	}
@@ -741,17 +737,12 @@ func findClaudeTranscriptPath(sessionID, cwd string) (string, error) {
 }
 
 func findRecentClaudeTranscriptSession(cwd string, maxAge time.Duration) (sessionID, path string, ok bool, err error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", "", false, err
-	}
-
 	projectDir := encodeClaudeProjectPath(cwd)
 	if projectDir == "" {
 		return "", "", false, nil
 	}
 
-	transcriptDir := filepath.Join(home, ".claude", "projects", projectDir)
+	transcriptDir := filepath.Join(toolpaths.ClaudeDir(), "projects", projectDir)
 	entries, err := os.ReadDir(transcriptDir)
 	if err != nil {
 		if os.IsNotExist(err) {

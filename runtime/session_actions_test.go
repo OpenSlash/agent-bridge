@@ -123,7 +123,7 @@ func TestExecuteSessionActionForceStopsThinkingChild(t *testing.T) {
 
 func TestExecuteSessionActionDeletesTranscript(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	cwd := "/tmp/acw2a-delete-test"
 	projectDir := filepath.Join(homeDir, ".claude", "projects", encodeClaudeProjectPath(cwd))

@@ -16,7 +16,7 @@ func TestBuildGitStatusResponseParsesTrackedStagedAndUntrackedFiles(t *testing.T
 	}
 
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	repoRoot := filepath.Join(homeDir, "project")
 	mustMkdirAllGit(t, repoRoot)
@@ -94,7 +94,7 @@ func TestBuildGitDiffResponseTruncatesLargePatch(t *testing.T) {
 	}
 
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	repoRoot := filepath.Join(homeDir, "project")
 	mustMkdirAllGit(t, repoRoot)
@@ -131,7 +131,7 @@ func TestBuildGitLogResponseReadsRecentCommits(t *testing.T) {
 	}
 
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	repoRoot := filepath.Join(homeDir, "project")
 	mustMkdirAllGit(t, repoRoot)
@@ -170,7 +170,7 @@ func TestBuildGitCommitDetailResponseParsesMetadataAndDiff(t *testing.T) {
 	}
 
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	repoRoot := filepath.Join(homeDir, "project")
 	mustMkdirAllGit(t, repoRoot)
@@ -213,7 +213,7 @@ func TestBuildGitCommitDetailResponseParsesMetadataAndDiff(t *testing.T) {
 
 func TestResolveGitRepoWithinUserHomeRejectsOutsideHome(t *testing.T) {
 	homeDir := t.TempDir()
-	t.Setenv("HOME", homeDir)
+	setHome(t, homeDir)
 
 	outsideDir := t.TempDir()
 	if _, err := resolveGitRepoWithinUserHome(outsideDir, ""); err == nil {
